@@ -29,6 +29,12 @@ function safeFilename(name: string): string {
   return safeSegment(stem, '未命名', 180 - encoder.encode(safeExt).length) + safeExt;
 }
 
+export function filterRows(rows: Row[], wanted: string[]): Row[] {
+  const set = new Set((wanted || []).map(v => v.trim()).filter(Boolean));
+  if (!set.size) return rows; // nothing selected = download everything
+  return rows.filter(row => row.filterValues.some(v => set.has(v.trim())));
+}
+
 export function createPlan(rows: Row[], options: Pick<Options, 'nameFieldIds' | 'nameSeparator' | 'groupFieldId' | 'naming'>): ExportItem[] {
   const groups = new Map<string, string>();
   const usedGroups = new Set<string>(['_导出清单.json']);
@@ -54,7 +60,15 @@ export function createPlan(rows: Row[], options: Pick<Options, 'nameFieldIds' | 
       const original = safeFilename(attachment.name || '未命名');
       const [, ext] = splitName(original);
       let name = original;
-      if (combinedName) {
+      if (options.naming === 'field') {
+        // Name each attachment after the column header it lives in (e.g. "一寸蓝底照片.jpg"),
+        // keeping the original extension. Duplicate files in the same column get numbered later.
+        name = safeFilename(cell.fieldName + ext);
+      } else if (options.naming === 'fieldName') {
+        // Column header + combined naming-column values (e.g. "一寸蓝底照片_张三.jpg").
+        const parts = [cell.fieldName, combinedName].filter(Boolean);
+        name = safeFilename(parts.join(options.nameSeparator || '_') + ext);
+      } else if (combinedName) {
         let base = combinedName;
         if (options.naming === 'replace') {
           if (ext && base.toLowerCase().endsWith(ext.toLowerCase())) base = base.slice(0, -ext.length);

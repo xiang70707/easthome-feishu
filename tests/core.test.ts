@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collectPages, createPlan, partition, safeSegment } from '../src/core.ts';
+import { collectPages, createPlan, filterRows, partition, safeSegment } from '../src/core.ts';
 import type { Row } from '../src/types.ts';
 
 function row(id: string, name: string, group: string, names = ['申请.txt']): Row {
-  return { id, nameValues: { name, group }, group, cells: [{ fieldId: 'f', fieldName: '附件', attachments: names.map((name, i) => ({ name, token: id + i, size: 10, type: 'text/plain' })) }] };
+  return { id, nameValues: { name, group }, group, filterValues: [], cells: [{ fieldId: 'f', fieldName: '附件', attachments: names.map((name, i) => ({ name, token: id + i, size: 10, type: 'text/plain' })) }] };
 }
 const options = { nameFieldIds: ['name'], nameSeparator: '_', groupFieldId: 'group', naming: 'replace' as const };
 test('same-row naming, multiple attachments, duplicate names and original extensions', () => {
@@ -19,6 +19,46 @@ test('empty cells retain original name; unsafe and colliding group values remain
 });
 test('manifest filename cannot overwrite a user attachment', () => {
   assert.equal(createPlan([row('r','','',['_导出清单.json'])], { ...options, groupFieldId:'', nameFieldIds:[] })[0].path, '_导出清单 (2).json');
+});
+test('field naming uses column header + original extension, grouped by a chosen column', () => {
+  const cells = [
+    { fieldId: 'photo', fieldName: '一寸蓝底照片', attachments: [{ name: 'IMG_001.jpg', token: 't1', size: 10, type: 'image/jpeg' }] },
+    { fieldId: 'cert', fieldName: '证书原件', attachments: [{ name: 'scan_2026.pdf', token: 't2', size: 10, type: 'application/pdf' }] },
+    { fieldId: 'exam', fieldName: '考试截图', attachments: [
+      { name: 'a.png', token: 't3', size: 10, type: 'image/png' },
+      { name: 'b.png', token: 't4', size: 10, type: 'image/png' },
+    ] },
+  ];
+  const records: Row[] = [
+    { id: 'r1', nameValues: { name: '张三' }, group: '张三', filterValues: [], cells },
+    { id: 'r2', nameValues: { name: '李四' }, group: '李四', filterValues: [], cells },
+  ];
+  const plan = createPlan(records, { nameFieldIds: [], nameSeparator: '_', groupFieldId: 'name', naming: 'field' });
+  assert.deepEqual(plan.map(x => x.path), [
+    '张三/一寸蓝底照片.jpg', '张三/证书原件.pdf', '张三/考试截图.png', '张三/考试截图 (2).png',
+    '李四/一寸蓝底照片.jpg', '李四/证书原件.pdf', '李四/考试截图.png', '李四/考试截图 (2).png',
+  ]);
+});
+test('fieldName naming combines column header with naming-column values', () => {
+  const cells = [
+    { fieldId: 'photo', fieldName: '一寸蓝底照片', attachments: [{ name: 'IMG_001.jpg', token: 't1', size: 10, type: 'image/jpeg' }] },
+    { fieldId: 'cert', fieldName: '证书原件', attachments: [{ name: 'scan.pdf', token: 't2', size: 10, type: 'application/pdf' }] },
+  ];
+  const record: Row = { id: 'r1', nameValues: { name: '张三' }, group: '张三', filterValues: [], cells };
+  const base = { nameFieldIds: ['name'], nameSeparator: '_', groupFieldId: 'name' };
+  assert.deepEqual(createPlan([record], { ...base, naming: 'fieldName' }).map(x => x.path),
+    ['张三/一寸蓝底照片_张三.jpg', '张三/证书原件_张三.pdf']);
+  assert.deepEqual(createPlan([record], { ...base, nameSeparator: '-', naming: 'fieldName' }).map(x => x.path),
+    ['张三/一寸蓝底照片-张三.jpg', '张三/证书原件-张三.pdf']);
+});
+test('filterRows keeps matching option values, multi-select hits, and no selection means all', () => {
+  const a = { ...row('r1', '张三', '张三'), filterValues: ['A'] };
+  const b = { ...row('r2', '李四', '李四'), filterValues: ['B'] };
+  const c = { ...row('r3', '王五', '王五'), filterValues: ['A', 'C'] };
+  assert.deepEqual(filterRows([a, b, c], []).map(r => r.id), ['r1', 'r2', 'r3']);
+  assert.deepEqual(filterRows([a, b, c], ['A']).map(r => r.id), ['r1', 'r3']);
+  assert.deepEqual(filterRows([a, b, c], ['B', 'C']).map(r => r.id), ['r2', 'r3']);
+  assert.deepEqual(filterRows([a, b, c], ['Z']).map(r => r.id), []);
 });
 test('multiple name columns follow the selected order and custom separator', () => {
   const record = { ...row('r', '张三', '计算机学院', ['原材料.pdf']), nameValues: { name: '张三', group: '计算机学院', code: '2026001' } };

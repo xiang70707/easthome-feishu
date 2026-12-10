@@ -1,5 +1,5 @@
 import './style.css';
-import { createPlan, describeError, partition, safeSegment, sizeLabel } from './core.ts';
+import { createPlan, describeError, filterRows, partition, safeSegment, sizeLabel } from './core.ts';
 import { makeZip } from './download.ts';
 import type { Context, ExportItem, Failure, Options, Source } from './types.ts';
 
@@ -8,12 +8,14 @@ const demo = new URLSearchParams(location.search).get('demo') === '1';
 const standalone = window.parent === window && !demo;
 const installUrl = 'https://feishu.feishu.cn/docx/S1pMdbckEooVlhx53ZMcGGnMnKc';
 const projectUrl = 'https://github.com/shandianchengzi/feishu-file-export';
-const hostedUrl = 'https://shandianchengzi.github.io/feishu-file-export/';
+// Show the address of THIS deployment in the standalone install page, so the
+// copy button gives the user's own URL instead of the upstream author's URL.
+const hostedUrl = location.href.split('?')[0].replace(/\/$/, '') + '/';
 const escape = (value: unknown) => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const icon = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 10v7a4 4 0 0 0 8 0V7a3 3 0 0 0-6 0v10a1 1 0 0 0 2 0V8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 let source: Source;
 let context: Context | undefined;
-let options: Options = { tableId: '', viewId: '', scope: 'view', recordIds: [], attachmentFieldIds: [], nameFieldIds: [], nameSeparator: '_', groupFieldId: '', naming: 'replace' };
+let options: Options = { tableId: '', viewId: '', scope: 'view', recordIds: [], attachmentFieldIds: [], nameFieldIds: [], nameSeparator: '_', groupFieldId: '', naming: 'replace', filterFieldId: '', filterValues: [] };
 let items: ExportItem[] = [];
 let checked = new Set<string>();
 let page = 0;
@@ -41,8 +43,8 @@ function invalidate() { items = []; checked.clear(); page = 0; clearOutput(); no
 function render() {
   const chosen = items.filter(item => checked.has(item.id));
   const totalSize = chosen.reduce((total, item) => total + Math.max(0, item.attachment.size || 0), 0);
-  const header = `<header><div class="brand-icon">${icon}</div><div><h1>附件批量导出</h1><p>按单元格命名，按字段分类</p></div><span class="version">v1.0</span></header>`;
-  const help = `<details class="help"><summary>使用说明</summary><p>命名列可多选，按勾选顺序组合<strong>同一行</strong>的单元格内容，也可用上下按钮调整顺序。自定义分隔符用于连接各列内容，在保留原文件名模式下也用于连接原文件名；留空则直接拼接。空单元格自动跳过，全部为空或未选命名列时保留原文件名；分类为空时放入“未分类”。</p><p>文件扩展名保留，重名文件自动添加序号。文件名和分类中的斜杠等字符会替换为下划线；不同分类清理后重名也会自动区分。多选字段按完整显示文本建立一个文件夹。</p><p>支持当前视图、整张表或手动选择记录，再在预览中勾选具体附件。读取期间请避免编辑源表。大批量附件会拆成多个独立 ZIP，逐包保存；每包附带导出清单。</p><p>请在有附件下载权限的账号下使用。建议使用最新版 Chrome / Edge 的飞书网页版。单个附件不能超过所选单包大小，打包时浏览器需要额外内存。</p><a href="${installUrl}" target="_blank" rel="noopener noreferrer">飞书边栏插件开发指南 ↗</a> · <a href="${projectUrl}" target="_blank" rel="noopener noreferrer">项目与问题反馈 ↗</a></details>`;
+  const header = `<header><div class="brand-icon">${icon}</div><div><h1>附件批量导出</h1><p>按列名命名，按单元格分类</p></div><span class="version">v1.2-列名</span></header>`;
+  const help = `<details class="help"><summary>使用说明</summary><p><strong>命名方式</strong>选“表头 + 命名列内容”时，文件名 = 附件所在列的表头 + 分隔符 + 命名列内容，如「一寸蓝底照片_张三.jpg」；选“按附件列名（表头）”时只取表头，如「一寸蓝底照片.jpg」。同一列多个附件自动加序号。再配合“按哪一列分类到文件夹”选“姓名”列，即可得到「张三/一寸蓝底照片_张三.jpg」这样的路径。</p><p>另外两种方式：命名列可多选，按勾选顺序组合<strong>同一行</strong>的单元格内容，也可用上下按钮调整顺序。自定义分隔符用于连接各列内容，在保留原文件名模式下也用于连接原文件名；留空则直接拼接。空单元格自动跳过，全部为空或未选命名列时保留原文件名；分类为空时放入“未分类”。</p><p>文件扩展名保留，重名文件自动添加序号。文件名和分类中的斜杠等字符会替换为下划线；不同分类清理后重名也会自动区分。多选字段按完整显示文本建立一个文件夹。</p><p>支持当前视图、整张表或手动选择记录，再在预览中勾选具体附件。读取期间请避免编辑源表。大批量附件会拆成多个独立 ZIP，逐包保存；每包附带导出清单。</p><p>请在有附件下载权限的账号下使用。建议使用最新版 Chrome / Edge 的飞书网页版。单个附件不能超过所选单包大小，打包时浏览器需要额外内存。</p><a href="${installUrl}" target="_blank" rel="noopener noreferrer">飞书边栏插件开发指南 ↗</a> · <a href="${projectUrl}" target="_blank" rel="noopener noreferrer">项目与问题反馈 ↗</a></details>`;
   if (standalone) {
     root.innerHTML = `<main class="shell">${header}<section class="welcome"><span class="eyebrow">飞书多维表格 · 边栏插件</span><h2>把附件整理好，再下载。</h2><p>将这个地址添加为多维表格的自定义边栏插件，即可读取表格中的附件。</p><div class="url-box"><code>${hostedUrl}</code><button id="copy-url" class="secondary">复制地址</button></div><ol><li>打开需要导出附件的飞书多维表格。</li><li>进入边栏插件的自定义／开发插件入口，填入上面的 HTTPS 地址。</li><li>选择附件列、命名列和分类列，预览后导出。</li></ol><p class="muted">独立打开此页面无法读取飞书表格。入口名称与使用权限以你的飞书界面和开发指南为准。</p><a class="primary button" href="?demo=1">试用示例数据</a><p class="small">示例模式可以下载测试 ZIP，不读取你的飞书数据。</p></section>${help}<footer>附件只在当前浏览器中读取与打包。</footer></main>`;
     document.querySelector('#copy-url')?.addEventListener('click', async event => {
@@ -65,19 +67,31 @@ function render() {
         ${options.scope === 'picked' ? `<div class="picked"><button type="button" id="pick" class="secondary">选择记录</button><span>已选 ${options.recordIds.length} 条${demo ? '（示例选第 1、3 条）' : ''}</span></div>` : ''}
         <div class="label">附件列</div><div class="field-list">${context.fields.filter(field => field.attachment).map(field => `<label class="field-chip"><input type="checkbox" data-field="${escape(field.id)}" ${options.attachmentFieldIds.includes(field.id) ? 'checked' : ''}> ${escape(field.name)}</label>`).join('') || '<p class="muted">这张数据表没有附件列，请切换数据表。</p>'}</div>
       </section>
-      <section><div class="section-title"><h2><span>2</span> 设置文件名与分类</h2></div>
-        <div class="label" id="name-fields-label">用哪些列的内容组合命名？（可多选）</div>
+      <section><div class="section-title"><h2><span>2</span> 按列筛选记录（可选）</h2></div>
+        <label class="label" for="filter-field">按哪一列筛选？</label><select id="filter-field"><option value="">不筛选，下载全部记录</option>${context.fields.filter(field => !field.attachment).map(field => `<option value="${escape(field.id)}" ${options.filterFieldId === field.id ? 'selected' : ''}>${escape(field.name)}${field.options ? '（单选/多选）' : ''}</option>`).join('')}</select>
+        ${options.filterFieldId ? (() => {
+          const field = context.fields.find(f => f.id === options.filterFieldId);
+          const opts = field?.options || [];
+          return `<div class="label">只下载哪些值？（可多选）</div>
+            <div class="field-list">${opts.length ? opts.map(value => `<label class="field-chip"><input type="checkbox" data-filter-value="${escape(value)}" ${options.filterValues.includes(value) ? 'checked' : ''}> ${escape(value)}</label>`).join('') : '<p class="muted">该列没有预设选项，请改用上面的“当前视图”先筛选好再下载。</p>'}</div>
+            <p class="hint">只勾选需要的值（如只选 A），或全不选 = 下载全部值。多选字段只要命中其中一项即下载。</p>`;
+        })() : '<p class="hint">选择单选或多选列后，可勾选要下载的值；不勾选则下载全部。</p>'}
+      </section>
+      <section><div class="section-title"><h2><span>3</span> 设置文件名与分类</h2></div>
+        <label class="label" for="naming">命名方式</label><select id="naming"><option value="fieldName" ${options.naming === 'fieldName' ? 'selected' : ''}>表头 + 命名列内容（如 一寸蓝底照片_张三）</option><option value="field" ${options.naming === 'field' ? 'selected' : ''}>按附件列名（表头）+ 原扩展名</option><option value="replace" ${options.naming === 'replace' ? 'selected' : ''}>组合内容 + 原扩展名</option><option value="prefix" ${options.naming === 'prefix' ? 'selected' : ''}>组合内容 + 分隔符 + 原文件名</option></select>
+        <p class="hint">“表头 + 命名列内容”会生成「一寸蓝底照片_张三.jpg」这类文件名；“按附件列名”只取表头。两者都保留原扩展名，同一列多个附件自动加序号。</p>
+        ${options.naming === 'field' ? '' : `<div class="label" id="name-fields-label">用哪些列的内容组合命名？（可多选）</div>
         <div class="field-list" role="group" aria-labelledby="name-fields-label">${fields.map(field => `<label class="field-chip"><input type="checkbox" data-name-field="${escape(field.id)}" ${options.nameFieldIds.includes(field.id) ? 'checked' : ''}> ${escape(field.name)}</label>`).join('') || '<p class="muted">没有可用于命名的列，将保留原文件名。</p>'}</div>
         ${options.nameFieldIds.length ? `<div class="label" id="name-order-label">组合顺序</div><ol class="name-order" aria-labelledby="name-order-label">${options.nameFieldIds.map((id, index) => {
           const name = escape(fields.find(field => field.id === id)?.name || id);
           return `<li><span class="order-number">${index + 1}</span><span class="order-name">${name}</span><button type="button" class="text-button" data-name-move="${escape(id)}" data-direction="-1" aria-label="将${name}上移" ${index === 0 ? 'disabled' : ''}>↑</button><button type="button" class="text-button" data-name-move="${escape(id)}" data-direction="1" aria-label="将${name}下移" ${index === options.nameFieldIds.length - 1 ? 'disabled' : ''}>↓</button></li>`;
-        }).join('')}</ol><label class="label" for="name-separator">自定义分隔符</label><input type="text" id="name-separator" value="${escape(options.nameSeparator)}" placeholder="例如：_、- 或空格" aria-describedby="separator-hint"><p class="hint" id="separator-hint">留空则直接拼接。空单元格自动跳过；全部为空时保留原文件名。</p><label class="label" for="naming">命名方式</label><select id="naming"><option value="replace" ${options.naming === 'replace' ? 'selected' : ''}>组合内容 + 原扩展名</option><option value="prefix" ${options.naming === 'prefix' ? 'selected' : ''}>组合内容 + 分隔符 + 原文件名</option></select>` : '<p class="hint">未选择命名列，将保留原文件名。</p>'}
+        }).join('')}</ol><label class="label" for="name-separator">自定义分隔符</label><input type="text" id="name-separator" value="${escape(options.nameSeparator)}" placeholder="例如：_、- 或空格" aria-describedby="separator-hint"><p class="hint" id="separator-hint">留空则直接拼接。空单元格自动跳过；全部为空时保留原文件名。</p>` : '<p class="hint">未选择命名列，将保留原文件名。</p>'}`}
         <label class="label" for="group-field">按哪一列分类到文件夹？</label><select id="group-field"><option value="">不分类，放在同一目录</option>${selectOptions(fields, options.groupFieldId)}</select>
-        <p class="hint">取附件所在行的单元格内容。重名自动加序号，原扩展名保留。</p>
+        <p class="hint">取附件所在行的单元格内容作为文件夹名（例如选“姓名”列 → 张三/）。重名自动加序号，原扩展名保留。</p>
       </section><button type="button" id="scan" class="primary wide" ${!options.attachmentFieldIds.length ? 'disabled' : ''}>预览附件与导出路径</button>
     </fieldset>` : ''}
     ${state === 'scanning' || state === 'working' ? '<section class="progress-section"><div id="progress-label" role="status">正在处理…</div><progress id="progress" max="100"></progress><button id="cancel" class="secondary">停止</button></section>' : ''}
-    ${items.length ? `<section class="preview"><div class="section-title"><h2><span>3</span> 预览与下载</h2><span class="small">共 ${items.length} 个附件</span></div>
+    ${items.length ? `<section class="preview"><div class="section-title"><h2><span>4</span> 预览与下载</h2><span class="small">共 ${items.length} 个附件</span></div>
       <div class="selection-summary"><strong>已选 ${chosen.length} 个</strong><span>${sizeLabel(totalSize)}</span><button class="text-button" id="select-all" ${locked() ? 'disabled' : ''}>全选</button><button class="text-button" id="select-none" ${locked() ? 'disabled' : ''}>清空</button></div>
       <div class="file-list">${items.slice(page * pageSize, (page + 1) * pageSize).map(item => `<label class="file-row"><input type="checkbox" data-item="${escape(item.id)}" ${checked.has(item.id) ? 'checked' : ''} ${locked() ? 'disabled' : ''}><span><strong>${escape(item.path)}</strong><small>${escape(item.attachment.name)} · ${escape(item.fieldName)} · ${sizeLabel(item.attachment.size || 0)}</small></span></label>`).join('')}</div>
       ${items.length > pageSize ? `<div class="pagination"><button id="prev-page" class="secondary" ${page === 0 ? 'disabled' : ''}>上一页</button><span>${page + 1} / ${Math.ceil(items.length / pageSize)}</span><button id="next-page" class="secondary" ${(page + 1) * pageSize >= items.length ? 'disabled' : ''}>下一页</button></div>` : ''}
@@ -104,6 +118,11 @@ function bind() {
   change('scope', value => { options.scope = value as Options['scope']; });
   change('view', value => { options.viewId = value; options.recordIds = []; });
   change('group-field', value => { options.groupFieldId = value; });
+  change('filter-field', value => { options.filterFieldId = value; options.filterValues = []; });
+  document.querySelectorAll<HTMLInputElement>('[data-filter-value]').forEach(input => input.addEventListener('change', () => {
+    options.filterValues = input.checked ? [...options.filterValues, input.dataset.filterValue!] : options.filterValues.filter(v => v !== input.dataset.filterValue);
+    invalidate(); render();
+  }));
   change('naming', value => { options.naming = value as Options['naming']; });
   document.querySelectorAll<HTMLInputElement>('[data-name-field]').forEach(input => input.addEventListener('change', () => {
     options.nameFieldIds = input.checked ? [...options.nameFieldIds, input.dataset.nameField!] : options.nameFieldIds.filter(id => id !== input.dataset.nameField);
@@ -187,9 +206,13 @@ async function connect(tableId?: string) {
     const nameFieldIds = options.tableId === context.tableId
       ? options.nameFieldIds.filter(id => nameFields.some(field => field.id === id))
       : nameFields.filter(field => field.primary).map(field => field.id);
+    const filterFieldId = options.tableId === context.tableId && context.fields.some(f => f.id === options.filterFieldId && !f.attachment)
+      ? options.filterFieldId : '';
     options = { ...options, tableId: context.tableId, viewId: context.viewId, recordIds: [],
       attachmentFieldIds: context.fields.filter(field => field.attachment).map(field => field.id),
       nameFieldIds,
+      filterFieldId,
+      filterValues: filterFieldId ? options.filterValues : [],
       groupFieldId: demo ? 'group' : '' };
     invalidate();
   } catch (error) { context = undefined; announce(describeError(error), true); }
@@ -201,11 +224,13 @@ async function scan() {
   const signal = controller.signal;
   invalidate(); state = 'scanning'; render();
   try {
-    const rows = await source.rows(structuredClone(options), signal, count => updateProgress(count, count, '', '已读取记录'));
+    const allRows = await source.rows(structuredClone(options), signal, count => updateProgress(count, count, '', '已读取记录'));
     signal.throwIfAborted();
+    const rows = filterRows(allRows, options.filterValues);
     items = createPlan(rows, options);
     checked = new Set(items.map(item => item.id));
-    announce(items.length ? `读取 ${rows.length} 条记录，找到 ${items.length} 个附件。请核对导出路径。` : `读取 ${rows.length} 条记录，所选范围内没有附件。`);
+    const filterNote = options.filterFieldId && options.filterValues.length ? `（按筛选条件保留 ${rows.length}/${allRows.length} 条记录）` : '';
+    announce(items.length ? `读取 ${allRows.length} 条记录${filterNote}，找到 ${items.length} 个附件。请核对导出路径。` : `读取 ${allRows.length} 条记录${filterNote}，所选范围内没有附件。`);
   } catch (error) { announce(signal.aborted ? '已停止读取。' : describeError(error), !signal.aborted); }
   state = 'idle'; render();
 }

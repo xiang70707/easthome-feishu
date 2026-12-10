@@ -15,7 +15,14 @@ export function feishuSource(): Source {
       const [fields, views, tableName] = await Promise.all([table.getFieldMetaList(), table.getViewMetaList(), table.getName()]);
       return { tableId: id, tableName, tables, views,
         viewId: (selection.tableId === id && selection.viewId) || views[0]?.id || '',
-        fields: fields.map(field => ({ id: field.id, name: field.name, attachment: field.type === FieldType.Attachment, primary: field.isPrimary })) };
+        fields: fields.map(field => {
+          const isSelect = field.type === FieldType.SingleSelect || field.type === FieldType.MultiSelect;
+          const property = (field as { property?: { options?: { name: string }[] } }).property;
+          return { id: field.id, name: field.name, attachment: field.type === FieldType.Attachment,
+            primary: field.isPrimary,
+            ...(isSelect ? { selectType: field.type === FieldType.SingleSelect ? 'single' as const : 'multi' as const,
+              options: (property?.options || []).map(o => o.name) } : {}) };
+        }) };
     },
     pick(tableId, viewId) { return bitable.ui.selectRecordIdList(tableId, viewId); },
     async rows(options: Options, signal, progress): Promise<Row[]> {
@@ -28,10 +35,10 @@ export function feishuSource(): Source {
           throw new Error('附件列已被删除或更改类型，请刷新字段。');
         }
       }
-      const textFieldIds = [...new Set([...options.nameFieldIds, options.groupFieldId].filter(Boolean))];
+      const textFieldIds = [...new Set([...options.nameFieldIds, options.groupFieldId, options.filterFieldId].filter(Boolean))];
       for (const fieldId of textFieldIds) {
         if (!fields.some(field => field.id === fieldId && field.type !== FieldType.Attachment)) {
-          throw new Error('命名列或分类列已被删除或更改类型，请刷新字段后重新选择。');
+          throw new Error('命名列、分类列或筛选列已被删除或更改类型，请刷新字段后重新选择。');
         }
       }
       let records: IRecord[];
@@ -66,8 +73,22 @@ export function feishuSource(): Source {
           nameValues = Object.fromEntries(await mapLimited(textFieldIds, 3, async fieldId =>
             [fieldId, (await table.getCellString(fieldId, record.recordId)) || ''], signal));
         }
+        // Resolve the filter column's value(s). Prefer the raw select cell ({id,text})
+        // so multi-select values match exactly; fall back to the cell string.
+        let filterValues: string[] = [];
+        if (options.filterFieldId) {
+          const raw = record.fields[options.filterFieldId];
+          if (Array.isArray(raw)) {
+            filterValues = raw.map(v => (v && typeof v === 'object' && 'text' in v) ? String((v as { text: string }).text) : String(v)).filter(Boolean);
+          } else if (raw && typeof raw === 'object' && 'text' in raw) {
+            filterValues = [String((raw as { text: string }).text)].filter(Boolean);
+          } else if (typeof raw === 'string' && raw) {
+            filterValues = [raw];
+          }
+          if (!filterValues.length) filterValues = [nameValues[options.filterFieldId] || ''].filter(Boolean);
+        }
         progress(++count);
-        return { id: record.recordId, cells, nameValues, group: nameValues[options.groupFieldId] || '' };
+        return { id: record.recordId, cells, nameValues, group: nameValues[options.groupFieldId] || '', filterValues };
       }, signal);
     },
     async url(item) {

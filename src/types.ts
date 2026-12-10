@@ -1,4 +1,4 @@
-export interface Field { id: string; name: string; attachment: boolean; primary?: boolean }
+export interface Field { id: string; name: string; attachment: boolean; primary?: boolean; options?: string[]; selectType?: 'single' | 'multi' }
 export interface Context {
   tableId: string; tableName: string; viewId: string;
   tables: { id: string; name: string }[];
@@ -8,12 +8,14 @@ export interface Context {
 export interface Attachment { name: string; size: number; type: string; token: string }
 export interface Row {
   id: string; nameValues: Record<string, string>; group: string;
+  filterValues: string[];
   cells: { fieldId: string; fieldName: string; attachments: Attachment[] }[];
 }
 export interface Options {
   tableId: string; viewId: string; scope: 'view' | 'all' | 'picked';
   recordIds: string[]; attachmentFieldIds: string[];
-  nameFieldIds: string[]; nameSeparator: string; groupFieldId: string; naming: 'replace' | 'prefix';
+  nameFieldIds: string[]; nameSeparator: string; groupFieldId: string; naming: 'replace' | 'prefix' | 'field' | 'fieldName';
+  filterFieldId: string; filterValues: string[];
 }
 export interface ExportItem {
   id: string; recordId: string; fieldId: string; fieldName: string;
