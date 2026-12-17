@@ -50,6 +50,10 @@ test('fieldName naming combines column header with naming-column values', () => 
     ['张三/一寸蓝底照片_张三.jpg', '张三/证书原件_张三.pdf']);
   assert.deepEqual(createPlan([record], { ...base, nameSeparator: '-', naming: 'fieldName' }).map(x => x.path),
     ['张三/一寸蓝底照片-张三.jpg', '张三/证书原件-张三.pdf']);
+  // nameOnly: file name is just the naming-column content + original extension (e.g. 张三.jpg),
+  // no column header, no original file name.
+  assert.deepEqual(createPlan([record], { ...base, naming: 'nameOnly' }).map(x => x.path),
+    ['张三/张三.jpg', '张三/张三.pdf']);
 });
 test('filterRows keeps matching option values, multi-select hits, and no selection means all', () => {
   const a = { ...row('r1', '张三', '张三'), filterValues: ['A'] };

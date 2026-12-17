@@ -70,7 +70,10 @@ export function createPlan(rows: Row[], options: Pick<Options, 'nameFieldIds' | 
         name = safeFilename(parts.join(options.nameSeparator || '_') + ext);
       } else if (combinedName) {
         let base = combinedName;
-        if (options.naming === 'replace') {
+        // 'replace' and 'nameOnly' both produce "<column content><ext>" (e.g. "张三.jpg").
+        // 'nameOnly' is the explicit, user-facing name for this behaviour; 'replace' is kept
+        // for backward compatibility with saved options.
+        if (options.naming === 'replace' || options.naming === 'nameOnly') {
           if (ext && base.toLowerCase().endsWith(ext.toLowerCase())) base = base.slice(0, -ext.length);
           name = safeFilename(base + ext);
         } else name = safeFilename(base + options.nameSeparator + original);

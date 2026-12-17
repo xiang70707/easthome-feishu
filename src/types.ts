@@ -14,7 +14,7 @@ export interface Row {
 export interface Options {
   tableId: string; viewId: string; scope: 'view' | 'all' | 'picked';
   recordIds: string[]; attachmentFieldIds: string[];
-  nameFieldIds: string[]; nameSeparator: string; groupFieldId: string; naming: 'replace' | 'prefix' | 'field' | 'fieldName';
+  nameFieldIds: string[]; nameSeparator: string; groupFieldId: string; naming: 'replace' | 'prefix' | 'field' | 'fieldName' | 'nameOnly';
   filterFieldId: string; filterValues: string[];
 }
 export interface ExportItem {
